@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>eBay UK Listing Pricer</title>
+<style>
+  :root { --bg:#f7f7f5; --card:#fff; --text:#1c1c1e; --muted:#6b6b70; --border:#e2e2e0; --accent:#2563eb; --good:#15803d; --bad:#b91c1c; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--text); }
+  main { max-width:860px; margin:0 auto; padding:24px 16px 48px; }
+  h1 { font-size:22px; margin:0 0 4px; }
+  .sub { color:var(--muted); margin:0 0 20px; }
+  .grid { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+  @media (max-width:680px){ .grid { grid-template-columns:1fr; } }
+  .card { background:var(--card); border:1px solid var(--border); border-radius:10px; padding:16px; }
+  .card h2 { font-size:13px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); margin:0 0 12px; }
+  label { display:flex; justify-content:space-between; align-items:center; gap:12px; margin-bottom:10px; }
+  input[type="number"], select { width:170px; padding:7px 9px; border:1px solid var(--border); border-radius:6px; font:inherit; background:#fff; }
+  input[type="number"] { text-align:right; width:120px; }
+  input:focus, select:focus, button:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+  .hint { font-size:12px; color:var(--muted); margin:-4px 0 12px; }
+  .result-main { font-size:34px; font-weight:700; margin:4px 0 2px; font-variant-numeric:tabular-nums; }
+  .row { display:flex; justify-content:space-between; padding:6px 0; border-bottom:1px solid var(--border); font-variant-numeric:tabular-nums; }
+  .row:last-child { border-bottom:none; }
+  .row.total { font-weight:600; }
+  .good { color:var(--good); } .bad { color:var(--bad); }
+  button { width:100%; margin-top:10px; padding:10px; border:none; border-radius:8px; background:var(--accent); color:#fff; font:inherit; font-weight:600; cursor:pointer; }
+  button.secondary { background:transparent; color:var(--accent); border:1px solid var(--accent); }
+  table { width:100%; border-collapse:collapse; font-size:14px; }
+  th, td { text-align:left; padding:8px 6px; border-bottom:1px solid var(--border); }
+  th { color:var(--muted); font-weight:500; font-size:12px; text-transform:uppercase; }
+  td.num, th.num { text-align:right; font-variant-numeric:tabular-nums; }
+  .empty { color:var(--muted); font-size:14px; }
+  .note { font-size:12px; color:var(--muted); margin-top:16px; }
+  #history { margin-top:16px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>eBay UK Listing Pricer</h1>
+  <p class="sub">Pick a category and the eBay fees are applied automatically. Enter your costs and target profit to get the price.</p>
+
+  <div class="grid">
+    <section class="card">
+      <h2>Your costs</h2>
+      <label><span>Item cost (£)</span><input type="number" id="cost" min="0" step="0.01" value="10"></label>
+      <label><span>Packaging (£)</span><input type="number" id="packaging" min="0" step="0.01" value="1"></label>
+      <label><span>Postage you pay (£)</span><input type="number" id="shipCost" min="0" step="0.01" value="6"></label>
+      <label><span>Postage charged to buyer (£)</span><input type="number" id="shipCharged" min="0" step="0.01" value="0"></label>
+      <label><span>Target profit</span>
+        <span><input type="number" id="target" min="0" step="0.01" value="5" style="width:90px">
+        <select id="targetMode" style="width:auto">
+          <option value="gbp">£</option>
+          <option value="pct">% margin</option>
+        </select></span></label>
+    </section>
+
+    <section class="card">
+      <h2>Listing &amp; fees</h2>
+      <label><span>Seller type</span>
+        <select id="sellerType">
+          <option value="business">Business seller</option>
+          <option value="private">Private seller (no fees)</option>
+        </select></label>
+      <label><span>Category</span><select id="category"></select></label>
+      <label><span>Promoted listings (%)</span><input type="number" id="promo" min="0" step="0.01" value="0"></label>
+      <label><span>Charge VAT on sales (20%, books 0%)</span><input type="checkbox" id="chargeVat" checked style="width:auto"></label>
+      <label><span>I can reclaim VAT on eBay fees</span><input type="checkbox" id="reclaimFeeVat" style="width:auto"></label>
+      <div class="hint" id="feeHint"></div>
+    </section>
+
+    <section class="card">
+      <h2>Suggested price</h2>
+      <div class="result-main" id="suggested">—</div>
+      <div class="hint" id="suggestedHint"></div>
+      <div id="breakdown"></div>
+      <button id="save">Save to history</button>
+    </section>
+
+    <section class="card">
+      <h2>Test a price</h2>
+      <label><span>Item price (£)</span><input type="number" id="testPrice" min="0" step="0.01" placeholder="e.g. 24.99"></label>
+      <div id="testResult" class="empty">Enter a price to see profit and margin.</div>
+    </section>
+  </div>
+
+  <section class="card" id="history">
+    <h2>Saved listings</h2>
+    <div id="historyBody" class="empty">Nothing saved yet.</div>
+    <button class="secondary" id="clearHistory" style="display:none">Clear history</button>
+  </section>
+
+  <p class="note">Estimates only. Rates are the base final value fee per category from eBay UK's business seller fees page (updated 1 Dec 2026). Tiered rates for high-value items (for example jewellery above £1,000) are not applied, so check eBay's page for those. Includes the 0.35% regulatory operating fee and the per-order fee (£0.30 up to £10, £0.40 above). Values are kept in this browser only.</p>
+</main>
+
+<script>
+(function () {
+  const $ = id => document.getElementById(id);
+  const num = id => Math.max(0, parseFloat($(id).value) || 0);
+  const money = n => (n < 0 ? "-£" : "£") + Math.abs(n).toFixed(2);
+  const KEY = "ebayUkPricerHistory";
+  // ============================================================
+  // FEE RULES: update these when eBay changes its fees.
+  // Last checked against eBay UK's pages on 25 Dec 2026
+  // (business page last updated 1 Dec 2026).
+  // Sources:
+  //   Business: https://www.ebay.co.uk/help/selling/fees-credits-invoices/fees-business-sellers?id=4809
+  //   Private:  https://www.ebay.co.uk/help/selling/fees-credits-invoices/selling-fees?id=4822
+  // ============================================================
+  const FEE_RULES = {
+    regulatoryPct: 0.35,               // regulatory operating fee, % of total sale (business)
+    perOrder: { threshold: 10, low: 0.30, high: 0.40 }, // £0.30 up to £10 order total, £0.40 above
+    privateSellerFees: { finalValuePct: 0 },            // UK private sellers: free on most items, motors excluded
+    standardVatPct: 20,                 // VAT on the sale price (item and postage), default 20%
+    zeroVatCategories: ["Books, Comics & Magazines"], // zero-rated for VAT. Check items individually.
+    feeVatPct: 20                       // VAT added to eBay's fees. Set to 0 if you reclaim it.
+  };
+  const REG_FEE = FEE_RULES.regulatoryPct;
+
+  // ============================================================
+  // CATEGORY RATES: base final value fee (%) per eBay UK category group, business sellers.
+  // Tiered rates for high-value items are not applied. Add or edit entries here.
+  // ============================================================
+  const CATEGORIES = [
+    ["Antiques", 10.9], ["Art", 10.9], ["Baby", 10.9],
+    ["Books, Comics & Magazines", 9.9], ["Business, Office & Industrial", 12.5],
+    ["Cameras & Photography", 9.9], ["Clothes, Shoes & Accessories", 11.9],
+    ["Coins", 10.9], ["Collectables", 10.9], ["Computers, Tablets & Networking", 9.9],
+    ["Crafts", 12.9], ["Dolls & Bears", 10.9], ["Event Tickets", 12.9],
+    ["Films & TV", 9.9], ["Garden & Patio", 10.9], ["Health & Beauty", 10.9],
+    ["Holidays & Travel", 7.9], ["Home, Furniture & DIY", 11.9],
+    ["Jewellery & Watches", 14.9], ["Mobile Phones & Communication", 9.9],
+    ["Music", 9.9], ["Musical Instruments & DJ Equipment", 10.9],
+    ["Pet Supplies", 12.9], ["Pottery, Ceramics & Glass", 10.9],
+    ["Sound & Vision", 9.9], ["Sporting Goods", 10.9], ["Sports Memorabilia", 10.9],
+    ["Stamps", 10.9], ["Toys & Games", 10.9], ["Vehicle Parts & Accessories", 9.5],
+    ["Video Games & Consoles", 9.9], ["Wholesale & Job Lots", 12.9],
+    ["Everything Else", 12.9]
+  ];
+
+  // Populate category dropdown
+  CATEGORIES.forEach(([name, rate], i) => {
+    const o = document.createElement("option");
+    o.value = i;
+    o.textContent = `${name} (${rate}%)`;
+    if (name === "Everything Else") o.selected = true;
+    $("category").appendChild(o);
+  });
+
+  const isPrivate = () => $("sellerType").value === "private";
+  const catRate = () => isPrivate() ? 0 : CATEGORIES[$("category").value][1];
+
+  // VAT charged on the sale (private sellers charge none)
+  function saleVat() {
+    if (isPrivate()) return 0;
+    const name = CATEGORIES[$("category").value][0];
+    if (!$("chargeVat").checked || FEE_RULES.zeroVatCategories.includes(name)) return 0;
+    return FEE_RULES.standardVatPct / 100;
+  }
+
+  // VAT added to eBay's fees
+  function feeVat() {
+    if (isPrivate() || $("reclaimFeeVat").checked) return 0;
+    return FEE_RULES.feeVatPct / 100;
+  }
+
+  // Combined percentage fee on the total sale (item + buyer postage)
+  function percentRate() {
+    if (isPrivate()) return FEE_RULES.privateSellerFees.finalValuePct / 100;
+    return (catRate() + REG_FEE + num("promo")) / 100;
+  }
+
+  // Per-order fee depends on the order total (see FEE_RULES.perOrder)
+  function fixedFor(total) {
+    if (isPrivate()) return 0;
+    return total <= FEE_RULES.perOrder.threshold ? FEE_RULES.perOrder.low : FEE_RULES.perOrder.high;
+  }
+
+  // Solve for item price so profit = target.
+  // Profit = total - (r*total + fixed) - costs  =>  total = (target + costs + fixed) / (1 - r)
+  // With VAT: net = G/(1+v), fees = (r*G + F)*(1+fv), profit = net - fees - costs = T
+  //   => G = (T + C + F*(1+fv)) / (1/(1+v) - r*(1+fv)), where G = item price + postage (VAT-inclusive)
+  // Target is either a £ profit (T) or a % margin on the sale price before fees, ex-VAT (m).
+  //   £:  G = (T + C + F(1+fv)) / (1/(1+v) - r(1+fv))
+  //   %:  profit = m*N, so G = (C + F(1+fv)) / ((1-m)/(1+v) - r(1+fv))
+  function solvePrice() {
+    const r = percentRate(), v = saleVat(), fv = feeVat();
+    const costs = num("cost") + num("packaging") + num("shipCost");
+    const S = num("shipCharged");
+    const isPct = $("targetMode").value === "pct";
+    const target = num("target");
+    const m = isPct ? Math.min(target, 99.9) / 100 : 0;
+    const denom = (isPct ? (1 - m) : 1) / (1 + v) - r * (1 + fv);
+    if (denom <= 0) return null;
+    const base = (isPct ? 0 : target) + costs;
+    let G = (base + fixedFor(0) * (1 + fv)) / denom;
+    G = (base + fixedFor(G) * (1 + fv)) / denom; // per-order fee depends on the total
+    return Math.max(0, G - S);
+  }
+
+  function profitAt(itemPrice) {
+    const S = num("shipCharged");
+    const v = saleVat(), fv = feeVat(), r = percentRate();
+    const costs = num("cost") + num("packaging") + num("shipCost");
+    const G = itemPrice + S;                 // total paid by buyer, VAT-inclusive
+    const net = G / (1 + v);                 // what you keep before fees
+    const saleVatAmt = G - net;              // passed on to HMRC
+    const percent = G * r * (1 + fv);
+    const fixed = fixedFor(G) * (1 + fv);
+    const fees = percent + fixed;
+    const profit = net - fees - costs;
+    const margin = net > 0 ? (profit / net) * 100 : 0;
+    return { itemPrice, S, revenue: G, saleVat: saleVatAmt, net, fees: { percent, fixed, total: fees }, costs, profit, margin };
+  }
+
+  function updateFeeHint() {
+    if (isPrivate()) {
+      $("feeHint").textContent = "Private sellers in the UK pay no final value fee, per-order fee or regulatory fee on most items (motors excluded).";
+    } else {
+      const po = FEE_RULES.perOrder;
+      $("feeHint").textContent = `Final value fee ${catRate().toFixed(1)}% + regulatory fee ${REG_FEE}% + per-order fee £${po.low.toFixed(2)} (orders up to £${po.threshold}) or £${po.high.toFixed(2)} (over £${po.threshold}). Sale VAT ${(saleVat() * 100).toFixed(0)}%. eBay fees plus ${(feeVat() * 100).toFixed(0)}% VAT.`;
+    }
+  }
+
+  function render() {
+    updateFeeHint();
+    const price = solvePrice();
+    if (price === null) {
+      $("suggested").textContent = "—";
+      $("suggestedHint").textContent = "Fees are 100% or more. Lower the promoted listing rate.";
+      $("breakdown").innerHTML = "";
+      return;
+    }
+    const r = profitAt(price);
+    $("suggested").textContent = money(price);
+    $("suggestedHint").textContent = "Item price that gives your target profit after eBay fees.";
+    $("breakdown").innerHTML = `
+      <div class="row"><span>Item price</span><span>${money(r.itemPrice)}</span></div>
+      <div class="row"><span>Postage charged to buyer</span><span>${money(r.S)}</span></div>
+      <div class="row"><span>Total paid by buyer</span><span>${money(r.revenue)}</span></div>
+      <div class="row"><span>Sale VAT (paid to HMRC)</span><span>-${money(r.saleVat)}</span></div>
+      <div class="row"><span>eBay fees &amp; promo, incl. VAT</span><span>-${money(r.fees.total)}</span></div>
+      <div class="row"><span>Your costs</span><span>-${money(r.costs)}</span></div>
+      <div class="row total"><span>Profit</span><span class="${r.profit >= 0 ? "good" : "bad"}">${money(r.profit)} (${r.margin.toFixed(1)}%)</span></div>`;
+    renderTest();
+  }
+
+  function renderTest() {
+    const raw = $("testPrice").value;
+    if (raw === "") {
+      $("testResult").className = "empty";
+      $("testResult").textContent = "Enter a price to see profit and margin.";
+      return;
+    }
+    const r = profitAt(Math.max(0, parseFloat(raw) || 0));
+    $("testResult").className = "";
+    $("testResult").innerHTML = `
+      <div class="row"><span>Total eBay fees</span><span>-${money(r.fees.total)}</span></div>
+      <div class="row total"><span>Profit</span><span class="${r.profit >= 0 ? "good" : "bad"}">${money(r.profit)} (${r.margin.toFixed(1)}%)</span></div>`;
+  }
+
+  function loadHistory() {
+    try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch (e) { return []; }
+  }
+
+  function renderHistory() {
+    const items = loadHistory();
+    $("clearHistory").style.display = items.length ? "block" : "none";
+    if (!items.length) {
+      $("historyBody").className = "empty";
+      $("historyBody").textContent = "Nothing saved yet.";
+      return;
+    }
+    $("historyBody").className = "";
+    $("historyBody").innerHTML = `
+      <table>
+        <thead><tr><th>Time</th><th>Category</th><th class="num">Cost</th><th class="num">Target</th><th class="num">Price</th><th class="num">Profit</th></tr></thead>
+        <tbody>${items.map(i => `
+          <tr>
+            <td>${i.time}</td>
+            <td>${i.category}</td>
+            <td class="num">${money(i.cost)}</td>
+            <td class="num">${i.isPct ? i.target + "%" : money(i.target)}</td>
+            <td class="num">${money(i.price)}</td>
+            <td class="num">${money(i.profit)}</td>
+          </tr>`).join("")}
+        </tbody>
+      </table>`;
+  }
+
+  $("save").addEventListener("click", () => {
+    const price = solvePrice();
+    if (price === null) return;
+    const r = profitAt(price);
+    const items = loadHistory();
+    items.unshift({
+      time: new Date().toLocaleString("en-GB"),
+      category: isPrivate() ? "Private seller" : CATEGORIES[$("category").value][0],
+      cost: num("cost") + num("packaging") + num("shipCost"),
+      target: num("target"),
+      isPct: $("targetMode").value === "pct",
+      price: price,
+      profit: r.profit
+    });
+    localStorage.setItem(KEY, JSON.stringify(items.slice(0, 50)));
+    renderHistory();
+  });
+
+  $("clearHistory").addEventListener("click", () => {
+    localStorage.removeItem(KEY);
+    renderHistory();
+  });
+
+  document.querySelectorAll("input, select").forEach(el => el.addEventListener("input", render));
+  document.querySelectorAll("select").forEach(el => el.addEventListener("change", render));
+
+  render();
+  renderHistory();
+})();
+</script>
+</body>
+</html>
